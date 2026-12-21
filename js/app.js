@@ -352,10 +352,18 @@ function draw() {
   if (P.active) {
     if (!poseCache) poseCache = renderPoseOverlay(W, H);
     x.globalAlpha = 0.5; x.drawImage(poseCache.cv, 0, 0, W, H); x.globalAlpha = 1;
-    // erkannte Person dünn einzeichnen
-    x.lineWidth = 3; x.lineCap = 'round'; x.strokeStyle = P.score >= 80 ? '#ffd60a' : 'rgba(255,255,255,.85)';
-    for (const p of T.poses) for (const [a, b] of [[1, 2], [1, 3], [2, 4], [4, 6], [3, 5], [5, 7], [2, 8], [3, 9], [8, 9], [8, 10], [10, 12], [9, 11], [11, 13], [0, 1]]) {
-      const A = p.pts[a], B = p.pts[b]; if (!A || !B) continue; x.beginPath(); x.moveTo(...A); x.lineTo(...B); x.stroke();
+    // erkannte Person als weiche Linien (Ketten mit runden Gelenken)
+    x.lineCap = 'round'; x.lineJoin = 'round'; x.lineWidth = 4;
+    const col = P.score >= 80 ? 'rgba(255,214,10,.95)' : 'rgba(255,255,255,.75)';
+    x.strokeStyle = col; x.fillStyle = col;
+    for (const p of T.poses) {
+      const mid = p.pts[8] && p.pts[9] ? [(p.pts[8][0] + p.pts[9][0]) / 2, (p.pts[8][1] + p.pts[9][1]) / 2] : null;
+      for (const ch of [[6, 4, 2, 3, 5, 7], [12, 10, 8, 9, 11, 13], [0, 1, 'm']]) {
+        x.beginPath(); let on = false;
+        for (const i of ch) { const q = i === 'm' ? mid : p.pts[i]; if (!q) { on = false; continue; } if (on) x.lineTo(...q); else { x.moveTo(...q); on = true; } }
+        x.stroke();
+      }
+      for (const q of p.pts) if (q) { x.beginPath(); x.arc(q[0], q[1], 3.5, 0, 7); x.fill(); }
     }
   }
   // Rahmen
@@ -393,7 +401,7 @@ function renderPoseOverlay(W, H) {
   const cv = document.createElement('canvas'); const k = 2; cv.width = W * k; cv.height = H * k;
   const fit = fitPoints(posePoints(p, P.mirror), W, H, p.up);
   const g = cv.getContext('2d'); g.scale(k, k);
-  drawFigure(g, fit.bodies, fit.sc, 'live');
+  drawFigure(g, fit.bodies, fit.sc, 'live', genderOf(p));
   return { cv, bodies: fit.bodies };
 }
 function poseMatch(poses) {
@@ -425,7 +433,7 @@ function openPoses() {
     const p = findPose(b.dataset.id, S.custom), cv = b.querySelector('canvas'), x = cv.getContext('2d');
     x.fillStyle = '#f6f0e6'; x.fillRect(0, 0, 240, 320);
     const fit = fitPoints(posePoints(p, false), 240, 320, p.up);
-    drawFigure(x, fit.bodies, fit.sc, 'card');
+    drawFigure(x, fit.bodies, fit.sc, 'card', genderOf(p));
   }
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -448,6 +456,7 @@ $('poses').addEventListener('click', async e => {
     if (await ensureVision()) loop();
   }
 });
+function genderOf(p) { return p.g === 's' ? 'sie' : p.g === 'e' ? 'er' : p.g === 'se' ? (P.tab === 'er' ? 'er' : 'sie') : null; }
 function stopPose() { P.active = null; poseCache = null; $('poseBadge').hidden = true; $('poseBtn').classList.remove('on'); $('shutter').classList.remove('ready'); }
 $('poseClose').onclick = stopPose;
 $('poseMirror').onclick = () => { P.mirror = !P.mirror; poseCache = null; };

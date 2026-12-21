@@ -1,5 +1,5 @@
 // Offline-Cache. Große Dateien (Modelle, wasm) einmal laden und behalten; App-Code immer frisch versuchen.
-const V = 'rahmen-v3';
+const V = 'rahmen-v4';
 const BIG = /\/(models|vendor)\//;
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {

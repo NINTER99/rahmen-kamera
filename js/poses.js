@@ -114,35 +114,135 @@ export function fitPoints(bodies, W, H, up) {
   return { bodies: bodies.map(b => b.map(([x, y]) => [ox + x * sc, oy + y * sc])), sc };
 }
 
-// Mannequin zeichnen
-export function drawFigure(ctx, bodies, sc, style) {
-  const st = style === 'live'
-    ? { fill: '#ffffff', edge: 'rgba(0,0,0,.25)' }
-    : { fill: '#ecdcc2', edge: '#cdb38b', shade: '#dcc6a3' };
-  const W = u => u * sc;
-  for (const b of bodies) {
-    const seg = (a, c, w, col) => { ctx.strokeStyle = col; ctx.lineWidth = W(w); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(...b[a]); ctx.lineTo(...b[c]); ctx.stroke(); };
-    const torso = (grow, col) => {
-      ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineJoin = 'round'; ctx.lineWidth = W(0.07 + grow);
-      ctx.beginPath(); ctx.moveTo(...b[2]); ctx.lineTo(...b[3]); ctx.lineTo(...b[9]); ctx.lineTo(...b[8]); ctx.closePath(); ctx.fill(); ctx.stroke();
+// Mannequin zeichnen: weiche, verjüngte Formen, schichtweise mit Schatten (wie Gliederpuppen)
+// gender: 'sie' | 'er' | null (neutral)
+let tmpCv = null;
+function tmp(w, h) {
+  tmpCv ||= document.createElement('canvas');
+  if (tmpCv.width !== w || tmpCv.height !== h) { tmpCv.width = w; tmpCv.height = h; }
+  return tmpCv;
+}
+// verjüngte Kapsel von A (Radius ra) nach B (Radius rb); Füllung kommt von fill(g)
+function capsule(g, A, B, ra, rb, fill) {
+  const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+  if (fill) g.fillStyle = fill(A, B, Math.max(ra, rb));
+  g.beginPath();
+  if (L <= Math.abs(ra - rb) + 1e-6) { g.arc(A[0], A[1], Math.max(ra, rb), 0, Math.PI * 2); g.fill(); return; }
+  const ang = Math.atan2(dy, dx), phi = Math.acos((ra - rb) / L);
+  g.arc(A[0], A[1], ra, ang + phi, ang + Math.PI * 2 - phi);
+  g.arc(B[0], B[1], rb, ang - phi, ang + phi);
+  g.closePath(); g.fill();
+}
+// glatte Kurve durch Punkte (geschlossen)
+function smoothClosed(g, pts) {
+  const n = pts.length, mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  const m0 = mid(pts[n - 1], pts[0]);
+  g.beginPath(); g.moveTo(m0[0], m0[1]);
+  for (let i = 0; i < n; i++) { const m = mid(pts[i], pts[(i + 1) % n]); g.quadraticCurveTo(pts[i][0], pts[i][1], m[0], m[1]); }
+  g.closePath(); g.fill();
+}
+const TONE = ['#fbf5ec', '#f1e5d1', '#e3cfae', '#ccb187'];
+
+export function drawFigure(ctx, bodies, sc, style, gender) {
+  const live = style === 'live';
+  const k = ctx.getTransform().a || 1; // Gerätepixel je Einheit
+  const U = u => u * sc;
+  // Zylinder-Schattierung quer zur Achse, Licht von oben links
+  const cyl = g => (A, B, r) => {
+    if (live) return '#fff';
+    let px = -(B[1] - A[1]), py = B[0] - A[0]; const l = Math.hypot(px, py) || 1; px /= l; py /= l;
+    if (px + py * 0.6 > 0) { px = -px; py = -py; }
+    const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2;
+    const gr = g.createLinearGradient(mx + px * r, my + py * r, mx - px * r, my - py * r);
+    gr.addColorStop(0, TONE[0]); gr.addColorStop(0.3, TONE[1]); gr.addColorStop(0.72, TONE[2]); gr.addColorStop(1, TONE[3]);
+    return gr;
+  };
+  for (const [bi, b] of bodies.entries()) {
+    const sie = gender === 'sie', er = gender === 'er';
+    const thick = er ? 1.1 : sie ? 0.94 : 1;
+    const paint = shapes => {
+      const cv = ctx.canvas, t = tmp(cv.width, cv.height), g = t.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, t.width, t.height);
+      g.setTransform(ctx.getTransform());
+      g.fillStyle = '#fff'; shapes(g, cyl(g));
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.shadowColor = live ? 'rgba(0,0,0,.35)' : 'rgba(110,80,40,.28)';
+      ctx.shadowBlur = U(0.02) * k; ctx.shadowOffsetX = U(0.005) * k; ctx.shadowOffsetY = U(0.01) * k;
+      ctx.drawImage(t, 0, 0); ctx.restore();
     };
-    const head = (grow, col) => {
-      const [hx, hy] = b[0], [nx, ny] = b[1];
-      const ang = Math.atan2(hx - nx, ny - hy);
-      ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang); ctx.fillStyle = col;
-      ctx.beginPath(); ctx.ellipse(0, 0, W(0.052 + grow / 2), W(0.066 + grow / 2), 0, 0, 7); ctx.fill(); ctx.restore();
+    const [head, neck, lS, rS, lE, rE, lW, rW, lH, rH, lK, rK, lA, rA] = b;
+    const mh = [(lH[0] + rH[0]) / 2, (lH[1] + rH[1]) / 2];
+    const prof = Math.hypot(lS[0] - rS[0], lS[1] - rS[1]) / 2 < U(0.05);
+    // Bodenschatten
+    if (!live && bi === 0) {
+      const xs = bodies.flatMap(q => [q[12][0], q[13][0]]);
+      const fy = Math.max(...bodies.flatMap(q => [q[12][1], q[13][1]])) + U(0.03);
+      const fx = (Math.min(...xs) + Math.max(...xs)) / 2, fw = (Math.max(...xs) - Math.min(...xs)) * 0.7 + U(0.14);
+      ctx.save(); ctx.translate(fx, fy); ctx.scale(1, 0.14);
+      const sh = ctx.createRadialGradient(0, 0, 0, 0, 0, fw);
+      sh.addColorStop(0, 'rgba(140,110,70,.3)'); sh.addColorStop(1, 'rgba(140,110,70,0)');
+      ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(0, 0, fw, 0, 7); ctx.fill(); ctx.restore();
+    }
+    const leg = (H, K, A, side) => (g, f) => {
+      capsule(g, H, K, U(0.044 * thick), U(0.029 * thick), f);
+      capsule(g, K, A, U(0.029 * thick), U(0.018 * thick), f);
+      const kx = (lK[0] + rK[0]) / 2 - mh[0], dir = Math.abs(kx) > U(0.03) ? Math.sign(kx) : 1;
+      const toe = prof ? [A[0] + dir * U(0.055), A[1] + U(0.012)] : [A[0] + side * U(0.02), A[1] + U(0.035)];
+      capsule(g, A, toe, U(0.02 * thick), U(0.014 * thick), f);
     };
-    const limbs = (grow, col) => {
-      seg(1, 0, 0.045 + grow, col);
-      seg(8, 10, 0.075 + grow, col); seg(10, 12, 0.055 + grow, col);
-      seg(9, 11, 0.075 + grow, col); seg(11, 13, 0.055 + grow, col);
-      seg(2, 4, 0.05 + grow, col); seg(4, 6, 0.04 + grow, col);
-      seg(3, 5, 0.05 + grow, col); seg(5, 7, 0.04 + grow, col);
+    // hinteres Bein, vorderes Bein, dann Rumpf + Kopf
+    paint(leg(lH, lK, lA, -1));
+    paint(leg(rH, rK, rA, 1));
+    paint((g, f) => {
+      const ax = mh[0] - neck[0], ay = mh[1] - neck[1], L = Math.hypot(ax, ay) || 1;
+      const a = [ax / L, ay / L], n = [-a[1], a[0]];
+      const P = (t, side, w) => [neck[0] + a[0] * t * L + n[0] * side * w, neck[1] + a[1] * t * L + n[1] * side * w];
+      const sw = Math.hypot(lS[0] - rS[0], lS[1] - rS[1]) / 2;
+      const chest = prof ? U(0.056) : sw * (er ? 1.02 : 0.96);
+      const waist = prof ? U(0.046) : chest * (sie ? 0.7 : er ? 0.84 : 0.77);
+      const hipW = prof ? U(0.056) : Math.hypot(lH[0] - rH[0], lH[1] - rH[1]) / 2 + U(sie ? 0.024 : 0.016);
+      const sideOf = (p, side, w, t) => [p[0] + n[0] * side * w + a[0] * t, p[1] + n[1] * side * w + a[1] * t];
+      const contour = (S0, Hh, side) => {
+        const hd = Math.hypot(Hh[0] - mh[0], Hh[1] - mh[1]);
+        return [P(0.0, side, U(0.026)), prof ? P(0.08, side, U(0.05)) : sideOf(S0, side, 0, -U(0.02)), prof ? P(0.2, side, U(0.056)) : sideOf(S0, side, U(0.026), U(0.03)),
+          P(0.4, side, chest), P(0.7, side, waist), sideOf(Hh, side, Math.max(0, hipW - hd), 0), sideOf(Hh, side, prof ? 0 : U(0.006), U(0.07))];
+      };
+      const left = contour(lS, lH, 1), right = contour(rS, rH, -1);
+      const crotch = [mh[0] + a[0] * U(0.06), mh[1] + a[1] * U(0.06)];
+      // Rumpf: Schattierung quer zur Körperachse
+      if (live) g.fillStyle = '#fff';
+      else {
+        const lit = n[0] + n[1] * 0.6 < 0 ? 1 : -1, w = Math.max(chest, hipW) * 1.15, m = P(0.5, 0, 0);
+        const gr = g.createLinearGradient(m[0] + n[0] * lit * w, m[1] + n[1] * lit * w, m[0] - n[0] * lit * w, m[1] - n[1] * lit * w);
+        gr.addColorStop(0, TONE[0]); gr.addColorStop(0.32, TONE[1]); gr.addColorStop(0.75, TONE[2]); gr.addColorStop(1, TONE[3]);
+        g.fillStyle = gr;
+      }
+      smoothClosed(g, [...left, crotch, ...right.reverse()]);
+      // runde Schultern
+      if (!prof) { capsule(g, lS, lS, U(0.034), U(0.034), f); capsule(g, rS, rS, U(0.034), U(0.034), f); }
+      // Hals
+      const hx = head[0] - neck[0], hy = head[1] - neck[1], HL = Math.hypot(hx, hy) || 1;
+      const chin = [neck[0] + hx / HL * U(0.055), neck[1] + hy / HL * U(0.055)];
+      capsule(g, [neck[0] + a[0] * U(0.012), neck[1] + a[1] * U(0.012)], chin, U(0.025), U(0.02), f);
+      // Kopf (Ei-Form, zum Hals gedreht), Licht oben links
+      const ang = Math.atan2(hx, -hy);
+      if (live) g.fillStyle = '#fff';
+      else {
+        const hr = g.createRadialGradient(head[0] - U(0.018), head[1] - U(0.024), U(0.005), head[0], head[1], U(0.07));
+        hr.addColorStop(0, TONE[0]); hr.addColorStop(0.5, TONE[1]); hr.addColorStop(0.85, TONE[2]); hr.addColorStop(1, TONE[3]);
+        g.fillStyle = hr;
+      }
+      g.beginPath(); g.ellipse(head[0], head[1], U(0.046), U(0.06), ang, 0, Math.PI * 2); g.fill();
+    });
+    // Arme mit Hand
+    const arm = (S0, E, W) => (g, f) => {
+      capsule(g, S0, E, U(0.03 * thick), U(0.022 * thick), f);
+      capsule(g, E, W, U(0.022 * thick), U(0.016 * thick), f);
+      const dx = W[0] - E[0], dy = W[1] - E[1], L = Math.hypot(dx, dy) || 1;
+      capsule(g, W, [W[0] + dx / L * U(0.045), W[1] + dy / L * U(0.045)], U(0.017), U(0.011), f);
     };
-    // Umriss, dann Füllung
-    limbs(0.014, st.edge); torso(0.014, st.edge); head(0.014, st.edge);
-    limbs(0, st.fill); torso(0, st.fill); head(0, st.fill);
-    if (st.shade) { ctx.globalAlpha = 0.5; seg(4, 6, 0.012, st.shade); seg(5, 7, 0.012, st.shade); ctx.globalAlpha = 1; }
+    paint(arm(lS, lE, lW));
+    paint(arm(rS, rE, rW));
   }
 }
 
