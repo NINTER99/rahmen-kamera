@@ -12,14 +12,47 @@ const DE = {
   refrigerator: 'Kühlschrank', book: 'Buch', clock: 'Uhr', vase: 'Vase', scissors: 'Schere', 'teddy bear': 'Teddy', 'hair drier': 'Föhn',
   toothbrush: 'Zahnbürste',
 };
+// Zusatz-Tipps pro Motiv (nur wenn der Rahmen schon passt)
 const TIPS = {
-  sitting: 'Geh runter auf Augenhöhe.', standing: 'Handy auf Hüfthöhe halten – Beine wirken länger.', close: 'Fokussiere dich auf den Blick.',
-  group: 'Alle Köpfe auf eine Linie bringen.', laptop: 'Leicht schräg fotografieren, Spiegelungen vermeiden.', tv: 'Leicht schräg fotografieren, Spiegelungen vermeiden.',
-  keyboard: 'Von schräg oben, Licht von der Seite.', book: 'Von oben fotografieren – Wasserwaage flach halten.', cup: 'Nah ran, Hintergrund ruhig halten.',
-  'dining table': 'Von oben fotografieren – Wasserwaage flach halten.', 'cell phone': 'Bildschirm hell, Umgebung dunkel.', bottle: 'Nah ran, Licht von der Seite.',
-  'potted plant': 'Gegenlicht macht Blätter leuchtend.', dog: 'Auf Augenhöhe des Tieres gehen.', cat: 'Auf Augenhöhe des Tieres gehen.', car: 'Tief runter, Auto leicht schräg.',
-  def: 'Lass Luft in Blickrichtung des Motivs.',
+  laptop: 'Tipp: Halte das Handy leicht schräg zum Bildschirm, dann spiegelt er weniger.',
+  tv: 'Tipp: Leicht schräg statt frontal fotografieren, dann gibt es keine Spiegelung von dir.',
+  keyboard: 'Tipp: Von schräg oben mit Licht von der Seite sehen die Tasten plastischer aus.',
+  book: 'Tipp: Für Seiten von oben fotografieren – die Wasserwaage zeigt dann einen Kreis zum Ausrichten.',
+  'dining table': 'Tipp: Tische wirken von oben am aufgeräumtesten – Wasserwaage flach halten.',
+  cup: 'Tipp: Nah ran und den Hintergrund ruhig halten, dann wirkt die Tasse edel.',
+  bottle: 'Tipp: Licht von der Seite lässt Glas und Etikett besser leuchten.',
+  'cell phone': 'Tipp: Bildschirm hell, Raum eher dunkel – dann ist das Display gut lesbar.',
+  'potted plant': 'Tipp: Mit Gegenlicht leuchten die Blätter.',
+  dog: 'Tipp: Geh auf die Augenhöhe des Tieres.', cat: 'Tipp: Geh auf die Augenhöhe des Tieres.',
+  car: 'Tipp: Tief runter gehen und das Auto leicht schräg fotografieren.',
 };
+
+// Erklärung zum aktuellen Schritt: was tun + warum
+export function explain(g, sub, f, W) {
+  const who = !sub ? 'dein Motiv' : sub.kind === 'person' ? 'die Person' : sub.kind === 'group' ? 'die Gruppe' : (sub.label || 'das Motiv');
+  switch (g.step) {
+    case 'wide': return `${cap(who)} passt nicht ganz ins Bild und würde angeschnitten. Tippe unten auf .5 für mehr Weitwinkel.`;
+    case 'back': return `${cap(who)} passt nicht ganz ins Bild und würde angeschnitten. Geh ein, zwei Schritte zurück.`;
+    case 'right': case 'left': return `Dreh das Handy langsam nach ${g.step === 'right' ? 'rechts' : 'links'}, bis der gelbe Rahmen mittig im Sucher sitzt.`;
+    case 'down': return 'Ziel mit dem Handy etwas tiefer, bis der gelbe Rahmen mittig im Sucher sitzt.';
+    case 'up': return 'Ziel mit dem Handy etwas höher, bis der gelbe Rahmen mittig im Sucher sitzt.';
+    case 'zoom2': return `${cap(who)} ist noch klein im Bild. Tippe unten auf 2x – dann passt der Ausschnitt fast von allein.`;
+    case 'closer': return `${cap(who)} ist noch zu klein im Bild. Geh näher ran, bis der gelbe Rahmen den ganzen Sucher ausfüllt.`;
+    case 'eye': return `Du fotografierst von oben herab (ca. ${Math.round(g.pitch)}°). Geh in die Knie bis auf Augenhöhe – sonst wirkt ${who} klein und gedrückt.`;
+    case 'level': return 'Das Bild ist schief. Dreh das Handy, bis die Linie in der Mitte gelb wird.';
+    case 'ok': {
+      const why = !sub ? 'Dein Rahmen sitzt.'
+        : sub.kind === 'person' || sub.kind === 'group'
+          ? `Die Augen liegen auf der oberen Drittel-Linie${f?.side ? ' und ' + who + ' ist auf eine seitliche Drittel-Linie gerückt' : ''} – das wirkt natürlicher als alles mittig.`
+          : `${cap(who)} liegt ${f?.side ? 'auf einer Drittel-Linie' : 'mittig'} und hat Luft drumherum.`;
+      const tip = sub?.key && TIPS[sub.key] ? ' ' + TIPS[sub.key] : '';
+      return `Passt! ${why} Jetzt auslösen.${tip}`;
+    }
+  }
+  return '';
+}
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+
 
 const BACK = new Set(['bed', 'couch', 'dining table', 'chair', 'bench', 'toilet', 'refrigerator', 'oven', 'sink']);
 // Hauptmotiv aus Erkennungen (alles in Pixeln des Suchers W×H)
@@ -29,7 +62,7 @@ export function pickSubject(objs, poses, W, H) {
     const big = persons.filter(p => p.w * p.h > W * H * 0.015);
     if (big.length >= 2) {
       const u = union(big);
-      return { kind: 'group', label: big.length === 2 ? 'Zwei Personen' : big.length + ' Personen', box: u, tip: TIPS.group, head: Math.min(...big.map(b => b.y)) + u.h * 0.08 };
+      return { kind: 'group', label: big.length === 2 ? 'Zwei Personen' : big.length + ' Personen', box: u, head: Math.min(...big.map(b => b.y)) + u.h * 0.08 };
     }
   }
   let best = null, bs = 0;
@@ -48,7 +81,7 @@ export function pickSubject(objs, poses, W, H) {
 // Ein bestimmtes Objekt beschreiben (Person: Haltung aus Pose)
 export function describe(best, poses, W, H) {
   const box = { x: best.x, y: best.y, w: best.w, h: best.h };
-  if (best.label !== 'person') return { kind: 'obj', key: best.label, label: DE[best.label] || best.label, box, tip: TIPS[best.label] || TIPS.def };
+  if (best.label !== 'person') return { kind: 'obj', key: best.label, label: DE[best.label] || best.label, box };
   // Person: Haltung aus Pose
   const p = poses.find(q => q.pts[1] && inside(q.pts[1], box)) || poses[0];
   let state = 'standing', head = box.y + box.h * 0.09, eyes = null;
@@ -61,7 +94,7 @@ export function describe(best, poses, W, H) {
     else if (!ankles && box.y + box.h > H * 0.97) state = 'close';
   } else if (box.y + box.h > H * 0.97 && box.h > H * 0.6) state = 'close';
   const label = { sitting: 'Sitzende Person', standing: 'Stehende Person', close: 'Person · Nahaufnahme' }[state];
-  return { kind: 'person', state, label, box, head, eyes, tip: TIPS[state] };
+  return { kind: 'person', state, label, box, head, eyes };
 }
 
 // Objekt unter dem Finger: kleinstes Objekt, das den Punkt enthält (etwas Toleranz)
@@ -122,23 +155,25 @@ export function idealFrame(sub, W, H, ar) {
   }
   fx = Math.max(0, Math.min(W - fw, fx));
   fy = Math.max(0, Math.min(H - fh, fy));
-  return { x: fx, y: fy, w: fw, h: fh, tooBig };
+  return { x: fx, y: fy, w: fw, h: fh, tooBig, side: px !== 0.5 };
 }
 
 // Hinweis, wie man von der Ansicht zum Rahmen kommt
-export function guidance(f, W, H, ctx) {
+export function guidance(f, W, H, ctx, sub) {
   const scale = f.w / W;
   const dx = (f.x + f.w / 2 - W / 2) / W, dy = (f.y + f.h / 2 - H / 2) / H;
   const tol = 0.055;
-  if (f.tooBig) return { ok: false, text: ctx.canWide ? 'Wechsel auf .5x' : 'Geh einen Schritt zurück', act: ctx.canWide ? 'wide' : null };
-  if (Math.abs(dx) > tol && Math.abs(dx) >= Math.abs(dy)) return { ok: false, text: dx > 0 ? 'Schwenk nach rechts' : 'Schwenk nach links' };
-  if (Math.abs(dy) > tol) return { ok: false, text: dy > 0 ? 'Etwas nach unten neigen' : 'Etwas nach oben neigen' };
+  if (f.tooBig) return ctx.canWide ? { ok: false, step: 'wide', text: 'Wechsel auf .5x', act: 'wide' } : { ok: false, step: 'back', text: 'Geh einen Schritt zurück' };
+  if (Math.abs(dx) > tol && Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? { ok: false, step: 'right', text: 'Schwenk nach rechts' } : { ok: false, step: 'left', text: 'Schwenk nach links' };
+  if (Math.abs(dy) > tol) return dy > 0 ? { ok: false, step: 'down', text: 'Etwas tiefer zielen' } : { ok: false, step: 'up', text: 'Etwas höher zielen' };
   if (scale < 0.86) {
-    if (scale < 0.62 && ctx.canZoom2) return { ok: false, text: 'Zoom auf 2x', act: 'zoom2' };
-    return { ok: false, text: 'Geh näher ran' };
+    if (scale < 0.62 && ctx.canZoom2) return { ok: false, step: 'zoom2', text: 'Zoom auf 2x', act: 'zoom2' };
+    return { ok: false, step: 'closer', text: 'Geh näher ran' };
   }
-  if (ctx.tilt != null && Math.abs(ctx.tilt) > 2.5) return { ok: false, text: 'Halte das Handy gerade' };
-  return { ok: true, text: 'Bereit' };
+  // von oben herab auf eine Person? (nur wenn die Neigung messbar ist)
+  if (sub && (sub.kind === 'person' || sub.kind === 'group') && ctx.pitch != null && ctx.pitch > 20) return { ok: false, step: 'eye', text: 'Auf Augenhöhe gehen', pitch: ctx.pitch };
+  if (ctx.tilt != null && Math.abs(ctx.tilt) > 2.5) return { ok: false, step: 'level', text: 'Handy gerade halten' };
+  return { ok: true, step: 'ok', text: 'Bereit' };
 }
 
 // Eigener Rahmen: Bezug zum Motiv merken, damit er mitwandert

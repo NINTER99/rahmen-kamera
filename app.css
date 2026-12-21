@@ -64,8 +64,8 @@ svg{width:24px;height:24px;display:block}
 #evBtn{background:rgba(0,0,0,.4);border-radius:999px;padding:8px 10px;font-size:14px;font-weight:600;min-width:44px;min-height:44px}
 #evBtn.on{color:var(--y)}
 #ev{writing-mode:vertical-lr;direction:rtl;height:180px;width:30px;accent-color:var(--y)}
-#hint{flex:none;text-align:center;color:#c7c7cc;margin:10px 16px 0;font-size:15px;min-height:42px}
-#hint.y{color:#fff}
+#hint{flex:none;text-align:center;color:#d1d1d6;margin:8px 16px 0;font-size:14px;line-height:1.38;height:58px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+#hint.y{color:var(--y)}
 .tools{display:flex;justify-content:center;gap:40px;flex:none;margin:2px 0}
 .tl{width:48px;height:44px;display:flex;align-items:center;justify-content:center;gap:4px;font-size:13px;font-weight:600}
 .tl.on{color:var(--y)}

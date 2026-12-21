@@ -1,5 +1,5 @@
 import * as V from './vision.js';
-import { pickSubject, describe, objectAt, idealFrame, guidance, relate, applyRel, overlap } from './compose.js';
+import { pickSubject, describe, objectAt, idealFrame, guidance, explain, relate, applyRel, overlap } from './compose.js';
 import { TABS, CATS, posesFor, findPose, posePoints, fitPoints, drawFigure, compareBody } from './poses.js';
 import { Developer, composeFrame, ADJ, FX, LOOKS, FRAMES, FRAME_SWATCH, lookParams, NEUTRAL } from './editor.js';
 import * as store from './store.js';
@@ -136,12 +136,12 @@ function timerLbl() { $('timerLbl').textContent = S.timer ? S.timer + 's' : ''; 
 $('timerBtn').onclick = () => { S.timer = S.timer === 0 ? 3 : S.timer === 3 ? 10 : 0; save(); timerLbl(); };
 
 // ---------- Wasserwaage ----------
-const L = { roll: null, flat: false, gx: 0, gy: 0 };
+const L = { roll: null, flat: false, gx: 0, gy: 0, gz: null };
 function onOrient(e) {
   if (e.beta == null) return;
   const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180;
   const gx = -Math.cos(b) * Math.sin(g), gy = Math.sin(b), gz = Math.cos(b) * Math.cos(g);
-  L.flat = Math.abs(gz) > 0.86; L.gx = gx; L.gy = gy;
+  L.flat = Math.abs(gz) > 0.86; L.gx = gx; L.gy = gy; L.gz = gz;
   let roll = Math.atan2(-gx, gy) * 180 / Math.PI;
   if (screen.orientation && screen.orientation.angle) roll -= screen.orientation.angle;
   L.roll = roll;
@@ -157,6 +157,8 @@ function onOrient(e) {
     l.classList.toggle('ok', Math.abs(r) < 1);
   }
 }
+// Kamera zielt nach unten (Grad, + = von oben herab). Nur bei aufrecht gehaltenem Handy.
+const pitchNow = () => (L.gz == null || L.flat || C.facing === 'front') ? null : Math.asin(Math.max(-1, Math.min(1, L.gz))) * 180 / Math.PI;
 const tiltNow = () => (L.roll == null || L.flat || Math.abs(L.roll) > 45) ? null : L.roll;
 
 // ---------- Scan, eigener Rahmen, Tracking ----------
@@ -171,6 +173,13 @@ const T = {
 };
 function resetTracking() { T.target = null; T.shown = null; T.g = null; T.custom = null; T.lock = null; setPill(null); }
 
+// Hinweis nicht flackern lassen: erst wechseln, wenn er 2x hintereinander gleich ist
+let hintNext = '', hintSeen = 0;
+function setHint(t, ok) {
+  if (t === $('hint').textContent) { hintSeen = 0; return; }
+  if (t === hintNext) hintSeen++; else { hintNext = t; hintSeen = 1; }
+  if (hintSeen >= 2 || ok) { $('hint').textContent = t; $('hint').classList.toggle('y', !!ok); hintSeen = 0; }
+}
 function setPill(name, state) {
   const p = $('pill');
   if (!name) { p.hidden = true; $('shutter').classList.remove('ready'); return; }
@@ -222,7 +231,7 @@ function pulseZoom(g) { for (const b of $('zooms').children) b.classList.toggle(
 
 function update(objs, poses) {
   const W = C.W, H = C.H, ar = W / H;
-  const ctx = { canZoom2: C.facing === 'back' && C.kind === 'wide', canWide: C.facing === 'back' && !!C.devs.ultra && C.kind !== 'ultra', tilt: tiltNow() };
+  const ctx = { canZoom2: C.facing === 'back' && C.kind === 'wide', canWide: C.facing === 'back' && !!C.devs.ultra && C.kind !== 'ultra', tilt: tiltNow(), pitch: pitchNow() };
   if (T.lock) {
     const lk = T.lock;
     let best = null, bs = 0;
@@ -231,11 +240,11 @@ function update(objs, poses) {
     if (lk.lost > 12) { T.target = null; T.g = null; setPill('Motiv verloren', 'Neu antippen'); $('shutter').classList.remove('ready'); pulseZoom(null); }
     else if (lk.lost === 0) {
       const sub = describe(lk.box, poses, W, H); T.sub = sub;
-      const f = idealFrame(sub, W, H, ar), g = guidance(f, W, H, ctx);
+      const f = idealFrame(sub, W, H, ar), g = guidance(f, W, H, ctx, sub);
       T.target = f; T.g = g;
       setPill('◎ ' + sub.label, g.text);
       $('shutter').classList.toggle('ready', g.ok);
-      $('hint').textContent = sub.tip + ' Anderes Objekt antippen = wechseln.';
+      setHint(explain(g, sub, f, W), g.ok);
       pulseZoom(g);
     }
   } else if (T.custom) {
@@ -251,18 +260,18 @@ function update(objs, poses) {
     }
     T.target = cu.rect;
     const g = guidance({ ...cu.rect, tooBig: false }, W, H, ctx);
-    T.g = g; setPill(cu.rel ? 'Eigener Rahmen · folgt' : 'Eigener Rahmen', g.text);
+    T.g = g; setHint(explain(g, null, null, W), g.ok); setPill(cu.rel ? 'Eigener Rahmen · folgt' : 'Eigener Rahmen', g.text);
     $('shutter').classList.toggle('ready', g.ok);
   } else if (T.scan) {
     const sub = pickSubject(objs, poses, W, H);
     T.sub = sub;
-    if (!sub) { T.target = null; T.g = null; setPill('Suche Motiv …', ''); $('hint').textContent = 'Kein klares Motiv. Geh näher ran oder zieh selbst einen Rahmen.'; return; }
+    if (!sub) { T.target = null; T.g = null; setPill('Suche Motiv …', ''); $('hint').textContent = 'Ich finde kein klares Motiv. Geh näher ran, tippe ein Objekt an oder zieh selbst einen Rahmen.'; return; }
     const f = idealFrame(sub, W, H, ar);
-    const g = guidance(f, W, H, ctx);
+    const g = guidance(f, W, H, ctx, sub);
     T.target = f; T.g = g;
     setPill(sub.label, g.text);
     $('shutter').classList.toggle('ready', g.ok);
-    $('hint').textContent = sub.tip;
+    setHint(explain(g, sub, f, W), g.ok);
     pulseZoom(g);
   }
   if (P.active) poseMatch(poses);
@@ -708,7 +717,7 @@ function cropTo(sub, W, H) {
   const f = idealFrame(sub, W, H, ar);
   E.p.crop = clampCrop({ x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H });
   E.rec.meta.subject ||= sub.label;
-  toast(`${sub.label}: ${sub.tip}`);
+  toast(`${sub.label} – Ausschnitt nach der Drittel-Regel gesetzt.`);
   edTab('crop');
 }
 async function autoCrop() {
