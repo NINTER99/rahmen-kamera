@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Rahmen</title>
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Rahmen">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- Start -->
+<section id="start" class="view on">
+  <div class="start-in">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="8" width="48" height="48" rx="3" fill="none" stroke="currentColor" stroke-width="3"/><path d="M8 20h48M8 44h48M24 8v48M40 8v48" stroke="currentColor" stroke-width="1.2" opacity=".5"/><path d="M41 15l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#ffd60a"/></svg>
+    <h1>Rahmen</h1>
+    <p>Kamera mit Scan, Live-Rahmen, Wasserwaage und Posen. Danach Looks, Körnung und Rahmen wie bei Film.</p>
+    <button id="startBtn" class="btn-y">Kamera starten</button>
+    <button id="startLib" class="btn-g">Nur Fotos bearbeiten</button>
+    <p id="startErr" class="err"></p>
+  </div>
+</section>
+
+<!-- Kamera -->
+<section id="cam" class="view">
+  <header class="top">
+    <button id="aspectBtn" class="tb" aria-label="Format"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span id="aspectLbl">9:16</span><svg class="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    <div class="sp"></div>
+    <button id="flashBtn" class="tb ic" aria-label="Blitz"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path id="flashOff" d="M3 3l18 18" stroke="currentColor" stroke-width="1.8"/></svg></button>
+    <button id="moreBtn" class="tb ic" aria-label="Mehr"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg></button>
+  </header>
+
+  <div id="aspectMenu" class="menu" hidden>
+    <button data-ar="9:16">9:16 · TikTok</button><button data-ar="3:4">3:4</button><button data-ar="4:5">4:5</button><button data-ar="1:1">1:1</button>
+  </div>
+  <div id="moreMenu" class="menu right" hidden>
+    <label class="row"><span>Raster</span><input type="checkbox" id="optGrid" checked></label>
+    <label class="row"><span>Wasserwaage</span><input type="checkbox" id="optLevel" checked></label>
+    <label class="row"><span>Nach Aufnahme bearbeiten</span><input type="checkbox" id="optEdit" checked></label>
+    <button id="hqBtn" class="row">iPhone-Kamera (beste Qualität) …</button>
+    <button id="importBtn" class="row">Aus Fotos importieren …</button>
+  </div>
+
+  <div id="vfWrap">
+    <div id="vf">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="ov"></canvas>
+      <div id="level"><i class="l"></i><i class="c"></i><i class="r"></i></div>
+      <div id="flat"><i class="ring"></i><i class="dot"></i></div>
+      <div id="pill" hidden><span id="pillName"></span><b id="pillState"></b></div>
+      <div id="poseBadge" hidden><span id="poseName"></span><b id="poseScore"></b><button id="poseMirror" aria-label="Spiegeln">⇋</button><button id="poseClose" aria-label="Pose aus">✕</button></div>
+      <div id="count" hidden></div>
+      <div id="flashScreen" hidden></div>
+      <div class="zoomRow"><div id="zooms"></div><button id="flipBtn" class="round" aria-label="Kamera wechseln"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14.5 9.5v2h-2M9.5 16.5v-2h2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button></div>
+      <div class="evRow"><button id="evBtn">±<span id="evLbl">0</span></button><input id="ev" type="range" min="-2" max="2" step="0.1" value="0" hidden aria-label="Belichtung"></div>
+    </div>
+  </div>
+
+  <p id="hint">Richte die Kamera aus und tippe auf ✦ – oder zieh einen eigenen Rahmen.</p>
+
+  <footer class="bottom">
+    <button id="libBtn" class="thumb" aria-label="Kontaktbogen"><img id="libImg" alt=""></button>
+    <button id="timerBtn" class="tl" aria-label="Selbstauslöser"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 13V9M9 2h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span id="timerLbl"></span></button>
+    <button id="shutter" aria-label="Auslösen"><i></i></button>
+    <button id="poseBtn" class="tl" aria-label="Posen"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2" fill="currentColor"/><path d="M8 9l4-2 3 1 3 4M12 7l-1 7-3 7M11 14l4 3 1 4M15 8l-1 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button id="scanBtn" class="scan" aria-label="Scannen"><svg viewBox="0 0 24 24"><path d="M10 3l1.6 4.4L16 9l-4.4 1.6L10 15l-1.6-4.4L4 9l4.4-1.6zM18 13l.9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9z" fill="currentColor"/></svg></button>
+  </footer>
+  <div id="tip" class="tip" hidden>Zum Scannen tippen</div>
+</section>
+
+<!-- Posen -->
+<section id="poses" class="sheet" hidden>
+  <div class="sheet-in">
+    <div class="grab"></div>
+    <div class="sh-head"><div><h2>Posen</h2><small>Live-Guide auf der Kamera</small></div><button id="posesClose" class="x" aria-label="Schließen">✕</button></div>
+    <div class="seg" id="poseTabs"></div>
+    <div class="chips" id="poseCats"></div>
+    <div class="pgrid" id="poseGrid"></div>
+  </div>
+</section>
+
+<!-- Kontaktbogen -->
+<section id="lib" class="view">
+  <header class="top light"><button id="libBack" class="tb">‹ Kamera</button><div class="sp"></div><h2>Kontaktbogen</h2><div class="sp"></div><button id="libImport" class="tb">Importieren</button></header>
+  <div id="libGrid"></div>
+  <p id="libEmpty" class="empty" hidden>Noch keine Fotos. Mach eins oder importiere aus deinen Fotos.</p>
+</section>
+
+<!-- Editor -->
+<section id="ed" class="view">
+  <header class="top"><button id="edBack" class="tb">‹ Zurück</button><div class="sp"></div><button id="edDel" class="tb dim">Löschen</button><button id="edReset" class="tb dim">Zurücksetzen</button></header>
+  <div id="edStage"><canvas id="edCanvas"></canvas><div id="edBusy" hidden>Entwickle …</div><div id="cropBox" hidden></div></div>
+  <div class="seg dark" id="edTabs">
+    <button data-t="looks" class="on">Looks</button><button data-t="adj">Anpassen</button><button data-t="fx">Effekte</button><button data-t="frame">Rahmen</button><button data-t="crop">Zuschnitt</button>
+  </div>
+  <div id="edPanel"></div>
+  <div class="edFoot"><button id="edDone" class="btn-y">✓ Fertig</button></div>
+</section>
+
+<!-- Teilen-Dialog -->
+<div id="saveDlg" class="dlg" hidden>
+  <div class="dlg-in">
+    <img id="saveImg" alt="Fertiges Foto">
+    <p>Gespeichert im Kontaktbogen. Ins Fotoalbum: „Teilen“ → „Bild sichern“.</p>
+    <div class="dlg-b"><button id="saveShare" class="btn-y">Teilen / Bild sichern</button><a id="saveDl" class="btn-g" download="rahmen.jpg">Herunterladen</a><button id="saveClose" class="btn-g">Weiter fotografieren</button></div>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+<input type="file" id="fileHQ" accept="image/*" capture="environment" hidden>
+<input type="file" id="fileImp" accept="image/*" multiple hidden>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
