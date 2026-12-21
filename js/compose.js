@@ -42,6 +42,11 @@ export function pickSubject(objs, poses, W, H) {
     if (s > bs) { bs = s; best = o; }
   }
   if (!best) return null;
+  return describe(best, poses, W, H);
+}
+
+// Ein bestimmtes Objekt beschreiben (Person: Haltung aus Pose)
+export function describe(best, poses, W, H) {
   const box = { x: best.x, y: best.y, w: best.w, h: best.h };
   if (best.label !== 'person') return { kind: 'obj', key: best.label, label: DE[best.label] || best.label, box, tip: TIPS[best.label] || TIPS.def };
   // Person: Haltung aus Pose
@@ -57,6 +62,19 @@ export function pickSubject(objs, poses, W, H) {
   } else if (box.y + box.h > H * 0.97 && box.h > H * 0.6) state = 'close';
   const label = { sitting: 'Sitzende Person', standing: 'Stehende Person', close: 'Person · Nahaufnahme' }[state];
   return { kind: 'person', state, label, box, head, eyes, tip: TIPS[state] };
+}
+
+// Objekt unter dem Finger: kleinstes Objekt, das den Punkt enthält (etwas Toleranz)
+export function objectAt(objs, x, y, W, H) {
+  let best = null, bs = -1;
+  for (const o of objs) {
+    const m = Math.max(10, Math.min(o.w, o.h) * 0.08);
+    if (x < o.x - m || x > o.x + o.w + m || y < o.y - m || y > o.y + o.h + m) continue;
+    const area = (o.w * o.h) / (W * H);
+    const s = o.score / Math.sqrt(area + 0.01) * (o.label === 'person' ? 1.5 : 1);
+    if (s > bs) { bs = s; best = o; }
+  }
+  return best;
 }
 
 const inside = ([x, y], b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;

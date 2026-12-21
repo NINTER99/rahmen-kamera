@@ -1,5 +1,5 @@
 import * as V from './vision.js';
-import { pickSubject, idealFrame, guidance, relate, applyRel, overlap } from './compose.js';
+import { pickSubject, describe, objectAt, idealFrame, guidance, relate, applyRel, overlap } from './compose.js';
 import { TABS, CATS, posesFor, findPose, posePoints, fitPoints, drawFigure, compareBody } from './poses.js';
 import { Developer, composeFrame, ADJ, FX, LOOKS, FRAMES, FRAME_SWATCH, lookParams, NEUTRAL } from './editor.js';
 import * as store from './store.js';
@@ -163,11 +163,13 @@ const tiltNow = () => (L.roll == null || L.flat || Math.abs(L.roll) > 45) ? null
 const T = {
   scan: false,       // Auto-Scan aktiv
   custom: null,      // eigener Rahmen {rect, rel, label, lastBox}
+  lock: null,        // angetipptes Objekt {label, box, lost}
+  tapFx: null,
   target: null,      // Zielrahmen in Sucher-Pixeln
   shown: null,       // geglätteter Rahmen
   g: null, sub: null, poses: [], busy: false, timer: 0,
 };
-function resetTracking() { T.target = null; T.shown = null; T.g = null; if (T.custom) T.custom = null; setPill(null); }
+function resetTracking() { T.target = null; T.shown = null; T.g = null; T.custom = null; T.lock = null; setPill(null); }
 
 function setPill(name, state) {
   const p = $('pill');
@@ -177,7 +179,7 @@ function setPill(name, state) {
 
 $('scanBtn').onclick = async () => {
   $('tip').hidden = true; localStorage.setItem('rahmen-tip', '1');
-  if (T.scan || T.custom) { T.scan = false; T.custom = null; resetTracking(); $('scanBtn').classList.remove('on'); $('hint').textContent = 'Richte die Kamera aus und tippe auf ✦ – oder zieh einen eigenen Rahmen.'; return; }
+  if (T.scan || T.custom || T.lock) { T.scan = false; resetTracking(); $('scanBtn').classList.remove('on'); $('hint').textContent = 'Tippe auf ✦, tippe ein Objekt an oder zieh einen eigenen Rahmen.'; return; }
   if (!await ensureVision()) return;
   T.scan = true; $('scanBtn').classList.add('on');
   setPill('Suche Motiv …', '');
@@ -193,17 +195,14 @@ async function ensureVision() {
   finally { b.classList.remove('busy'); }
 }
 
-function needLoop() { return C.started && $('cam').classList.contains('on') && (T.scan || T.custom || P.active); }
+function needLoop() { return C.started && $('cam').classList.contains('on') && (T.scan || T.custom || T.lock || P.active); }
 async function loop() {
   clearTimeout(T.timer);
   if (!needLoop()) return;
   if (!T.busy && video.readyState >= 2 && V.ready()) {
     T.busy = true;
     try {
-      const withPose = !!P.active || T.scan;
-      const r = await V.detectVideo(video, withPose);
-      const objs = r.objs.map(boxToVF);
-      const poses = r.poses.map(p => ({ ...p, pts: p.pts.map(q => q && toVF(...q)), eyes: p.eyes && toVF(...p.eyes), nose: p.nose && toVF(...p.nose) }));
+      const { objs, poses } = await runDetect(!!P.active || T.scan || !!T.lock);
       T.poses = poses;
       update(objs, poses);
     } catch (e) { console.warn(e); }
@@ -212,10 +211,34 @@ async function loop() {
   T.timer = setTimeout(loop, 160);
 }
 
+async function runDetect(withPose) {
+  const r = await V.detectVideo(video, withPose);
+  const objs = r.objs.map(boxToVF);
+  const poses = r.poses.map(p => ({ ...p, pts: p.pts.map(q => q && toVF(...q)), eyes: p.eyes && toVF(...p.eyes), nose: p.nose && toVF(...p.nose) }));
+  return { objs, poses };
+}
+
+function pulseZoom(g) { for (const b of $('zooms').children) b.classList.toggle('pulse', (g?.act === 'zoom2' && b.dataset.k === 'wide2') || (g?.act === 'wide' && b.dataset.k === 'ultra')); }
+
 function update(objs, poses) {
   const W = C.W, H = C.H, ar = W / H;
   const ctx = { canZoom2: C.facing === 'back' && C.kind === 'wide', canWide: C.facing === 'back' && !!C.devs.ultra && C.kind !== 'ultra', tilt: tiltNow() };
-  if (T.custom) {
+  if (T.lock) {
+    const lk = T.lock;
+    let best = null, bs = 0;
+    for (const o of objs) { if (o.label !== lk.label) continue; const s = overlap(o, lk.box) + overlap(lk.box, o); if (s > bs) { bs = s; best = o; } }
+    if (best && bs > 0.15) { lk.box = best; lk.lost = 0; } else lk.lost++;
+    if (lk.lost > 12) { T.target = null; T.g = null; setPill('Motiv verloren', 'Neu antippen'); $('shutter').classList.remove('ready'); pulseZoom(null); }
+    else if (lk.lost === 0) {
+      const sub = describe(lk.box, poses, W, H); T.sub = sub;
+      const f = idealFrame(sub, W, H, ar), g = guidance(f, W, H, ctx);
+      T.target = f; T.g = g;
+      setPill('◎ ' + sub.label, g.text);
+      $('shutter').classList.toggle('ready', g.ok);
+      $('hint').textContent = sub.tip + ' Anderes Objekt antippen = wechseln.';
+      pulseZoom(g);
+    }
+  } else if (T.custom) {
     const cu = T.custom;
     if (!cu.rel) { // Motiv im eigenen Rahmen suchen
       let best = null, ba = 0;
@@ -230,9 +253,7 @@ function update(objs, poses) {
     const g = guidance({ ...cu.rect, tooBig: false }, W, H, ctx);
     T.g = g; setPill(cu.rel ? 'Eigener Rahmen · folgt' : 'Eigener Rahmen', g.text);
     $('shutter').classList.toggle('ready', g.ok);
-    return;
-  }
-  if (T.scan) {
+  } else if (T.scan) {
     const sub = pickSubject(objs, poses, W, H);
     T.sub = sub;
     if (!sub) { T.target = null; T.g = null; setPill('Suche Motiv …', ''); $('hint').textContent = 'Kein klares Motiv. Geh näher ran oder zieh selbst einen Rahmen.'; return; }
@@ -242,7 +263,7 @@ function update(objs, poses) {
     setPill(sub.label, g.text);
     $('shutter').classList.toggle('ready', g.ok);
     $('hint').textContent = sub.tip;
-    for (const b of $('zooms').children) b.classList.toggle('pulse', (g.act === 'zoom2' && b.dataset.k === 'wide2') || (g.act === 'wide' && b.dataset.k === 'ultra'));
+    pulseZoom(g);
   }
   if (P.active) poseMatch(poses);
 }
@@ -262,6 +283,8 @@ vf.addEventListener('pointerdown', e => {
 vf.addEventListener('pointermove', e => {
   if (!drag) return;
   const r = vf.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, ar = C.W / C.H;
+  if (Math.hypot(x - drag.x0, y - drag.y0) > 10) drag.moved = true;
+  if (!drag.moved) return;
   if (drag.mode === 'draw') {
     const w = Math.abs(x - drag.x0); if (w < 12) return;
     const h = w / ar;
@@ -275,8 +298,9 @@ vf.addEventListener('pointermove', e => {
 vf.addEventListener('pointerup', async () => {
   const d = drag; drag = null;
   if (!d) return;
+  if (!d.moved) { tapSelect(d.x0, d.y0); return; }
   if (d.mode === 'draw' && d.rect && d.rect.w > 40) {
-    T.scan = false; T.custom = { rect: d.rect, rel: null }; T.shown = { ...d.rect };
+    T.scan = false; T.lock = null; T.custom = { rect: d.rect, rel: null }; T.shown = { ...d.rect };
     $('scanBtn').classList.add('on'); $('tip').hidden = true;
     setPill('Eigener Rahmen', 'Verfolge …');
     $('hint').textContent = 'Der Rahmen folgt deinem Motiv. Ecke unten rechts ziehen = Größe.';
@@ -284,6 +308,24 @@ vf.addEventListener('pointerup', async () => {
   }
   if (d.mode !== 'draw' && T.custom) { T.custom.rel = null; }
 });
+
+// Objekt antippen -> Rahmen richtet sich darauf aus und folgt ihm
+async function tapSelect(x, y) {
+  T.tapFx = { x, y, t: performance.now() };
+  $('tip').hidden = true; localStorage.setItem('rahmen-tip', '1');
+  if (!await ensureVision()) return;
+  for (let i = 0; T.busy && i < 40; i++) await sleep(50);
+  T.busy = true;
+  let r;
+  try { r = await runDetect(true); } catch (e) { console.warn(e); return; } finally { T.busy = false; }
+  const o = objectAt(r.objs, x, y, C.W, C.H);
+  if (!o) { toast('Da erkenne ich kein Objekt. Zieh stattdessen einen Rahmen darum.'); return; }
+  T.scan = false; T.custom = null; T.shown = null;
+  T.lock = { label: o.label, box: o, lost: 0 };
+  $('scanBtn').classList.add('on');
+  T.poses = r.poses; update(r.objs, r.poses);
+  loop();
+}
 
 // ---------- Overlay zeichnen ----------
 let poseCache = null;
@@ -321,6 +363,17 @@ function draw() {
     x.stroke();
     if (T.custom) { x.fillStyle = '#ffd60a'; x.beginPath(); x.arc(s.x + s.w, s.y + s.h, 7, 0, 7); x.fill(); }
   } else T.shown = null;
+  // angetipptes Objekt markieren
+  if (T.lock && T.lock.lost === 0) {
+    const b = T.lock.box; x.setLineDash([5, 5]); x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 1.5;
+    x.strokeRect(b.x, b.y, b.w, b.h); x.setLineDash([]);
+    x.fillStyle = '#ffd60a'; x.beginPath(); x.arc(b.x + b.w / 2, b.y + b.h / 2, 5, 0, 7); x.fill();
+  }
+  if (T.tapFx) {
+    const k = (performance.now() - T.tapFx.t) / 600;
+    if (k > 1) T.tapFx = null;
+    else { x.strokeStyle = `rgba(255,214,10,${1 - k})`; x.lineWidth = 2.5; x.beginPath(); x.arc(T.tapFx.x, T.tapFx.y, 14 + k * 36, 0, 7); x.stroke(); }
+  }
   if (drag?.rect) { x.setLineDash([8, 6]); x.strokeStyle = '#ffd60a'; x.lineWidth = 2; x.strokeRect(drag.rect.x, drag.rect.y, drag.rect.w, drag.rect.h); x.setLineDash([]); }
 }
 
@@ -605,7 +658,7 @@ function edTab(t) {
     const cur = E.p.aspect || 'frei';
     P2.innerHTML = `<div class="crops">${[['9:16', '9:16'], ['3:4', '3:4'], ['4:5', '4:5'], ['1:1', '1:1'], ['frei', 'Ganz']].map(([k, l]) => `<button data-a="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}<button id="autoCrop" class="y">Auto ✦</button></div>
       <div class="sl" style="margin-top:12px"><div class="val">Größe</div><div class="ruler"><input type="range" id="cropZ" min="0.25" max="1" step="0.01" value="${cropScale()}"></div></div>
-      <p class="note">Bild ziehen = Ausschnitt verschieben.</p>`;
+      <p class="note">Objekt antippen = darauf ausrichten · Ziehen = verschieben.</p>`;
     P2.querySelector('.crops').onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; setAspect(a); edTab('crop'); };
     $('cropZ').oninput = () => scaleCrop(+$('cropZ').value);
     $('autoCrop').onclick = autoCrop;
@@ -642,21 +695,44 @@ function scaleCrop(s) {
   preview();
 }
 function clampCrop(c) { c.w = Math.min(1, c.w); c.h = Math.min(1, c.h); c.x = Math.max(0, Math.min(1 - c.w, c.x)); c.y = Math.max(0, Math.min(1 - c.h, c.y)); return c; }
+// Erkennung fürs aktuelle Foto (einmal pro Foto)
+async function detectPhoto() {
+  if (E.det) return E.det;
+  const src = dev.src;
+  E.det = { ...(await V.detectImage(src, src.width, src.height)), W: src.width, H: src.height };
+  return E.det;
+}
+function cropTo(sub, W, H) {
+  const ar = E.p.aspect ? AR[E.p.aspect] : AR[S.aspect];
+  E.p.aspect ||= S.aspect;
+  const f = idealFrame(sub, W, H, ar);
+  E.p.crop = clampCrop({ x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H });
+  E.rec.meta.subject ||= sub.label;
+  toast(`${sub.label}: ${sub.tip}`);
+  edTab('crop');
+}
 async function autoCrop() {
   if (!await ensureVision()) return;
   $('edBusy').hidden = false; $('edBusy').textContent = 'Scanne Motiv …';
   try {
-    const src = dev.src, W = src.width, H = src.height;
-    const r = await V.detectImage(src, W, H);
-    const sub = pickSubject(r.objs, r.poses, W, H);
-    if (!sub) { toast('Kein klares Motiv gefunden.'); return; }
-    const ar = E.p.aspect ? AR[E.p.aspect] : AR[S.aspect];
-    E.p.aspect ||= S.aspect;
-    const f = idealFrame(sub, W, H, ar);
-    E.p.crop = clampCrop({ x: f.x / W, y: f.y / H, w: f.w / W, h: f.h / H });
-    E.rec.meta.subject ||= sub.label;
-    toast(`${sub.label}: ${sub.tip}`);
-    edTab('crop');
+    const { objs, poses, W, H } = await detectPhoto();
+    const sub = pickSubject(objs, poses, W, H);
+    if (!sub) { toast('Kein klares Motiv gefunden. Tippe ein Objekt im Bild an.'); return; }
+    cropTo(sub, W, H);
+  } finally { $('edBusy').hidden = true; }
+}
+// Objekt im Foto antippen -> Ausschnitt darauf ausrichten
+async function cropAtPoint(cx, cy) {
+  const r = edCv.getBoundingClientRect();
+  const nx = (cx - r.left) / r.width, ny = (cy - r.top) / r.height;
+  if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
+  if (!await ensureVision()) return;
+  $('edBusy').hidden = false; $('edBusy').textContent = 'Suche Objekt …';
+  try {
+    const { objs, poses, W, H } = await detectPhoto();
+    const o = objectAt(objs, nx * W, ny * H, W, H);
+    if (!o) { toast('Da erkenne ich kein Objekt. Verschiebe den Ausschnitt per Ziehen.'); return; }
+    cropTo(describe(o, poses, W, H), W, H);
   } finally { $('edBusy').hidden = true; }
 }
 let pan = null;
@@ -667,11 +743,13 @@ $('edStage').addEventListener('pointerdown', e => {
 });
 $('edStage').addEventListener('pointermove', e => {
   if (!pan || pan.cmp) return;
+  if (!pan.moved && Math.hypot(e.clientX - pan.x, e.clientY - pan.y) < 8) return;
+  pan.moved = true;
   const r = edCv.getBoundingClientRect();
   E.p.crop = clampCrop({ ...pan.c, x: pan.c.x + (e.clientX - pan.x) / r.width, y: pan.c.y + (e.clientY - pan.y) / r.height });
   preview();
 });
-const endPan = () => { if (pan?.cmp) renderPreview(); pan = null; };
+const endPan = e => { const p0 = pan; pan = null; if (p0?.cmp) renderPreview(); else if (p0 && !p0.moved && e.type === 'pointerup' && E?.tab === 'crop') cropAtPoint(e.clientX, e.clientY); };
 $('edStage').addEventListener('pointerup', endPan); $('edStage').addEventListener('pointercancel', endPan);
 
 $('edPanel').addEventListener('click', e => {
