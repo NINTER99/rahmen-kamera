@@ -88,21 +88,23 @@ svg{width:24px;height:24px;display:block}
 
 /* Sheet */
 .sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.4);display:flex;align-items:flex-end}
-.sheet-in{background:#fbf8f3;color:#1d1b18;width:100%;height:calc(100% - var(--sat) - 26px);border-radius:28px 28px 0 0;overflow:auto;padding:8px 16px calc(var(--sab) + 20px);-webkit-overflow-scrolling:touch}
+.sheet-in{background:#fff;color:#1d1b18;width:100%;height:calc(100% - var(--sat) - 26px);border-radius:28px 28px 0 0;overflow:auto;padding:8px 16px calc(var(--sab) + 20px);-webkit-overflow-scrolling:touch}
 .grab{width:40px;height:5px;border-radius:3px;background:#d1ccc4;margin:0 auto 6px}
 .sh-head{display:flex;align-items:center;justify-content:center;position:relative;text-align:center;margin-bottom:12px}
 .sh-head h2{font:600 30px/1.05 Georgia,"Times New Roman",serif;margin:0;letter-spacing:-.01em}
 .sh-head small{color:#8a847b;letter-spacing:.04em}
 .x{position:absolute;right:0;top:4px;width:44px;height:44px;font-size:22px}
-.seg{display:flex;background:#efebe4;border-radius:999px;padding:5px;margin:0 auto 12px;max-width:520px}
-.seg button{flex:1;padding:10px 6px;border-radius:999px;font-size:16px;color:#8a847b;min-height:44px}
+.seg{display:flex;background:#f3f2f0;border-radius:999px;padding:5px;margin:0 auto 12px;max-width:520px}
+.seg button{flex:1 1 auto;padding:10px 8px;border-radius:999px;font-size:15px;color:#8a847b;min-height:44px}
 .seg button.on{background:#fff;color:#1d1b18;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:12px;scrollbar-width:none}
 .chips button{flex:none;border:1px solid #ddd6cc;border-radius:999px;padding:9px 16px;font-size:15px;min-height:42px}
 .chips button.on{background:#1d1b18;color:#fff;border-color:#1d1b18}
 .pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.pcard{background:#f6f0e6;border:1px solid #ece4d7;border-radius:18px;padding:6px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:14px;text-align:center;line-height:1.2}
+.pcard{background:#fbf8f3;border:1px solid #eee9e1;border-radius:18px;padding:0 4px 10px;overflow:hidden;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:14px;text-align:center;line-height:1.2}
 .pcard canvas{width:100%;aspect-ratio:3/4;display:block}
+.pcard img{width:100%;aspect-ratio:3/4;display:block;object-fit:contain;padding:8% 4% 2%}
+.pcard img.up{padding:8% 2% 0;object-position:bottom}
 .pcard.add{border:1.5px dashed #c9c1b5;background:transparent;justify-content:center;min-height:150px;color:#4a4640}
 .pcard.on{outline:3px solid var(--y)}
 .pcard .del{font-size:12px;color:#a33}

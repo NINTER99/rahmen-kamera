@@ -68,6 +68,7 @@ const P = [
   { id: 'p-sitz', n: 'Nebeneinander sitzen', c: 'sitzend', b: [{ ...prof, x: 0.32, y: 0.32, la: [22, 70], ll: [88, 2], rl: [86, 0] }, { ...prof, x: 0.6, y: 0.31, t: -8, h: -10, la: [-30, 40], ll: [88, 2], rl: [86, 0] }] },
   { id: 'p-kuss', n: 'Wangenkuss', c: 'nah', up: 1, b: [{ x: 0.4, h: 8, ra: [30, 40] }, { ...prof, x: 0.6, t: 8, h: -18, la: [-40, -110] }] },
   { id: 'p-gross', n: 'Große Umarmung', c: 'stehend', b: [{ x: 0.5, y: 0.2, la: [-40, 60], ra: [40, -60] }] },
+  { id: 'p-huckepack', n: 'Huckepack', c: 'stehend', b: [{ x: 0.48, y: 0.22, la: [-12, 20], ra: [12, -20] }, { x: 0.54, y: 0.15, la: [-40, 60], ra: [40, -60], ll: [-60, 10], rl: [60, -10] }] },
 ];
 // Freunde
 const F = [
@@ -78,6 +79,7 @@ const F = [
   { id: 'f-ruecken', n: 'Rücken an Rücken', c: 'stehend', b: [{ ...prof, x: 0.45, t: 4, la: [-30, 60] }, m({ ...prof, x: 0.45, t: 4, la: [-30, 60] })] },
   { id: 'f-selfie', n: 'Selfie von oben', c: 'nah', up: 1, b: [{ x: 0.4, h: 10, ra: [150, 160] }, { x: 0.62, h: -10, la: [-20, 30] }] },
   { id: 'f-lehn', n: 'Lehn dich an', c: 'stehend', b: [{ x: 0.42, t: 6, h: 10, la: [-10, 0] }, { x: 0.6, t: -2, la: [-40, -20] }] },
+  { id: 'f-wange', n: 'Wangen aneinander', c: 'nah', up: 1, b: [{ x: 0.4, h: 10 }, { x: 0.62, h: -10 }] },
 ];
 
 export const TABS = [['sie', 'Sie'], ['er', 'Er'], ['paare', 'Paare'], ['freunde', 'Freunde'], ['eigene', 'Eigene']];
@@ -251,7 +253,15 @@ export const LIMBS = [[2, 4, 'Arm links oben'], [4, 6, 'Arm links'], [3, 5, 'Arm
 const pt = (b, i) => i === 'mh' ? [(b[8][0] + b[9][0]) / 2, (b[8][1] + b[9][1]) / 2] : b[i];
 
 // live: Skelett mit null für unsichtbare Punkte. Ergebnis: {score 0..100, worst}
+// Links/rechts wird in beiden Zuordnungen geprüft: Puppen ohne Gesicht und Personen von hinten sind da nicht eindeutig.
 export function compareBody(target, live) {
+  const a = compareOne(target, live), b = compareOne(target, SWAP.map(i => live[i]));
+  const r = b.score > a.score ? b : a;
+  // „links/rechts“ im Hinweis meint die Bildseite
+  if (r.worst && target[2][0] > target[3][0]) r.worst = r.worst.replace(/links|rechts/, m => m === 'links' ? 'rechts' : 'links');
+  return r;
+}
+function compareOne(target, live) {
   let sum = 0, n = 0, worst = null, wd = 0;
   for (const [a, c, name] of LIMBS) {
     const la = pt(live, a), lc = pt(live, c);

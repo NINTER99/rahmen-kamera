@@ -1,6 +1,6 @@
 // Offline-Cache. Große Dateien (Modelle, wasm) einmal laden und behalten; App-Code immer frisch versuchen.
-const V = 'rahmen-v4';
-const BIG = /\/(models|vendor)\//;
+const V = 'rahmen-v5';
+const BIG = /\/(models|vendor|posen)\//;
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== V) await caches.delete(k);

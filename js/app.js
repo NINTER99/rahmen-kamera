@@ -1,6 +1,7 @@
 import * as V from './vision.js';
 import { pickSubject, describe, objectAt, idealFrame, guidance, explain, relate, applyRel, overlap } from './compose.js';
 import { TABS, CATS, posesFor, findPose, posePoints, fitPoints, drawFigure, compareBody } from './poses.js';
+import { poseBild, fitBild } from './posebilder.js';
 import { Developer, composeFrame, ADJ, FX, LOOKS, FRAMES, FRAME_SWATCH, lookParams, NEUTRAL } from './editor.js';
 import * as store from './store.js';
 
@@ -399,8 +400,15 @@ const P = { active: null, mirror: false, score: 0, tab: S.poseTab, cat: S.poseCa
 function renderPoseOverlay(W, H) {
   const p = findPose(P.active, S.custom); if (!p) return null;
   const cv = document.createElement('canvas'); const k = 2; cv.width = W * k; cv.height = H * k;
-  const fit = fitPoints(posePoints(p, P.mirror), W, H, p.up);
   const g = cv.getContext('2d'); g.scale(k, k);
+  const bild = poseBild(p, genderOf(p));
+  if (bild) {
+    const f = fitBild(bild, W, H, p.up, P.mirror), im = new Image();
+    im.onload = () => { if (P.mirror) { g.translate(W, 0); g.scale(-1, 1); } g.drawImage(im, f.x, f.y, f.w, f.h); };
+    im.src = bild.src;
+    return { cv, bodies: f.bodies };
+  }
+  const fit = fitPoints(posePoints(p, P.mirror), W, H, p.up);
   drawFigure(g, fit.bodies, fit.sc, 'live', genderOf(p));
   return { cv, bodies: fit.bodies };
 }
@@ -413,6 +421,12 @@ function poseMatch(poses) {
     poses.forEach((p, i) => { if (used.has(i) || !p.pts[1]) return; const d = Math.abs(p.pts[1][0] - b[1][0]); if (d < bd) { bd = d; bi = i; } });
     if (bi < 0) continue; used.add(bi);
     const r = compareBody(b, poses[bi].pts); sum += r.score; worst ||= r.worst;
+  }
+  // Eng umschlungene Paare erkennt das Modell oft nur als eine Person: dann zählt die besser passende Figur
+  const eng = tg.length === 2 && Math.abs(tg[0][1][0] - tg[1][1][0]) < 0.6 * Math.abs((tg[0][8][1] + tg[0][9][1]) / 2 - tg[0][1][1]);
+  if (eng && poses.length === 1) {
+    const r = tg.map(b => compareBody(b, poses[0].pts)).sort((a, b) => b.score - a.score)[0];
+    sum = r.score * 2; worst = r.worst;
   }
   P.score = Math.round(sum / tg.length);
   const ok = P.score >= 80;
@@ -427,11 +441,12 @@ function openPoses() {
   const list = posesFor(P.tab, S.custom).filter(p => P.cat === 'alle' || p.c === P.cat);
   const g = $('poseGrid');
   g.innerHTML = `<button class="pcard add" id="poseCopy"><svg viewBox="0 0 24 24" style="width:34px;height:34px"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="16" cy="9.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 16l5-5 5 5 2-2 6 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>Pose kopieren</button>`
-    + list.map(p => `<button class="pcard${P.active === p.id ? ' on' : ''}" data-id="${p.id}"><canvas width="240" height="320"></canvas><span>${esc(p.n)}</span>${p.pts ? '<small class="del" data-del="' + p.id + '">entfernen</small>' : ''}</button>`).join('')
+    + list.map(p => `<button class="pcard${P.active === p.id ? ' on' : ''}" data-id="${p.id}">${poseBild(p, genderOf(p)) ? `<img class="${p.up ? 'up' : ''}" src="${poseBild(p, genderOf(p)).src}" alt="" loading="lazy">` : '<canvas width="240" height="320"></canvas>'}<span>${esc(p.n)}</span>${p.pts ? '<small class="del" data-del="' + p.id + '">entfernen</small>' : ''}</button>`).join('')
     + (P.tab === 'eigene' && !list.length ? '<p style="grid-column:1/-1;color:#8a847b;text-align:center">Tippe auf „Pose kopieren“ und wähle ein Foto mit einer Pose, die du nachstellen willst.</p>' : '');
   for (const b of g.querySelectorAll('[data-id]')) {
-    const p = findPose(b.dataset.id, S.custom), cv = b.querySelector('canvas'), x = cv.getContext('2d');
-    x.fillStyle = '#f6f0e6'; x.fillRect(0, 0, 240, 320);
+    const p = findPose(b.dataset.id, S.custom), cv = b.querySelector('canvas'); if (!cv) continue;
+    const x = cv.getContext('2d');
+    x.fillStyle = '#fbf8f3'; x.fillRect(0, 0, 240, 320);
     const fit = fitPoints(posePoints(p, false), 240, 320, p.up);
     drawFigure(x, fit.bodies, fit.sc, 'card', genderOf(p));
   }
